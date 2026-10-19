@@ -1,0 +1,59 @@
+<resources>
+    <string name="app_name">Directorio de empresas</string>
+
+    <!-- List -->
+    <string name="list_title">Directorio de empresas</string>
+    <plurals name="companies_count">
+        <item quantity="one">%d empresa</item>
+        <item quantity="other">%d empresas</item>
+    </plurals>
+    <string name="search_hint">Buscar por nombre</string>
+    <string name="clear_search">Borrar búsqueda</string>
+    <string name="filter_all">Todas</string>
+    <string name="empty_title">Aún no hay empresas</string>
+    <string name="empty_hint">Toca + para agregar la primera.</string>
+    <string name="empty_filtered">Ninguna empresa coincide con el filtro.</string>
+    <string name="add_company">Agregar empresa</string>
+
+    <!-- Classification -->
+    <string name="class_consulting">Consultoría</string>
+    <string name="class_custom">Desarrollo a la medida</string>
+    <string name="class_factory">Fábrica de software</string>
+
+    <!-- Form -->
+    <string name="new_company">Nueva empresa</string>
+    <string name="edit_company">Editar empresa</string>
+    <string name="field_name">Nombre de la empresa</string>
+    <string name="field_url">Página web</string>
+    <string name="field_phone">Teléfono de contacto</string>
+    <string name="field_email">Correo de contacto</string>
+    <string name="field_products">Productos y servicios</string>
+    <string name="field_classification">Clasificación</string>
+    <string name="error_name">Escribe el nombre de la empresa</string>
+    <string name="error_url">Escribe una dirección válida, por ejemplo ejemplo.com</string>
+    <string name="error_phone">Escribe un teléfono válido (de 7 a 15 dígitos)</string>
+    <string name="error_email">Escribe un correo válido, por ejemplo nombre@empresa.com</string>
+    <string name="error_classification">Elige al menos una clasificación</string>
+    <string name="save">Guardar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="back">Volver</string>
+
+    <!-- Detail -->
+    <string name="edit">Editar</string>
+    <string name="delete">Eliminar</string>
+    <string name="not_provided">Sin dato</string>
+    <string name="action_web">Sitio web</string>
+    <string name="action_call">Llamar</string>
+    <string name="action_email">Correo</string>
+    <string name="no_app_to_open">No hay una aplicación para abrir esto</string>
+    <string name="company_not_found">Esa empresa ya no existe</string>
+
+    <!-- Delete confirmation -->
+    <string name="delete_title">Eliminar empresa</string>
+    <string name="delete_message">¿Seguro que quieres eliminar «%1$s»? Esta acción no se puede deshacer.</string>
+
+    <!-- Feedback -->
+    <string name="msg_created">Empresa guardada</string>
+    <string name="msg_updated">Cambios guardados</string>
+    <string name="msg_deleted">Empresa eliminada</string>
+</resources>
