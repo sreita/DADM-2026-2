@@ -108,4 +108,34 @@ class PlacesTest {
         assertEquals(setOf(PlaceCategory.BANK), SettingsStore.decodeCategories(setOf("BANK", "OLD_THING")))
         assertTrue(SettingsStore.decodeCategories(emptySet()).isEmpty())
     }
+
+    @Test(expected = java.io.IOException::class)
+    fun aBusyOverpassServerIsAnError() {
+        Overpass.parse("""{"elements":[],"remark":"runtime error: Query timed out"}""", unal, 1000, PlaceCategory.DEFAULT)
+    }
+
+    @Test
+    fun nominatimBackupKeepsNamedPlacesOfTheCategoryInsideTheCircle() {
+        val json = """
+            [
+              {"osm_type":"way","osm_id":10,"lat":"4.6390","lon":"-74.0840","category":"tourism","type":"museum",
+               "name":"Museo de Arte","address":{"road":"Carrera 30","house_number":"45-03"}},
+              {"osm_type":"node","osm_id":11,"lat":"4.6385","lon":"-74.0840","category":"tourism","type":"museum","name":""},
+              {"osm_type":"node","osm_id":12,"lat":"4.6700","lon":"-74.0840","category":"tourism","type":"museum","name":"Lejos"},
+              {"osm_type":"node","osm_id":13,"lat":"4.6386","lon":"-74.0840","category":"amenity","type":"parking","name":"Parqueadero"}
+            ]
+        """.trimIndent()
+        val places = NominatimPlaces.parse(json, unal, 1000, PlaceCategory.TOURISM)
+        assertEquals(listOf("Museo de Arte"), places.map { it.name })
+        assertEquals("way/10", places[0].id)
+        assertEquals("Carrera 30 # 45-03", places[0].address)
+    }
+
+    @Test
+    fun nominatimViewboxCoversTheRadius() {
+        val (left, top, right, bottom) = NominatimPlaces.viewbox(unal, 1000).split(',').map { it.toDouble() }
+        assertEquals(1000.0, GeoMath.distance(unal, GeoPos(top, unal.lon)), 5.0)
+        assertEquals(1000.0, GeoMath.distance(unal, GeoPos(unal.lat, right)), 5.0)
+        assertTrue(left < unal.lon && bottom < unal.lat)
+    }
 }

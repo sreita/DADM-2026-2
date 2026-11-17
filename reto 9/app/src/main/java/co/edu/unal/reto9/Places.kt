@@ -1,6 +1,8 @@
 package co.edu.unal.reto9
 
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
@@ -93,7 +95,7 @@ object Overpass {
             category.filters.map { (key, values) -> "  nwr[\"$key\"~\"^($values)$\"][\"name\"]$around;" }
         }
         return buildString {
-            append("[out:json][timeout:50];\n(\n")
+            append("[out:json][timeout:25];\n(\n")
             lines.forEach { append(it).append('\n') }
             append(");\nout center tags $SERVER_LIMIT;")
         }
@@ -105,7 +107,11 @@ object Overpass {
      * (same name very close together, e.g. a node inside its own building) are merged.
      */
     fun parse(json: String, center: GeoPos, radiusM: Int, categories: Collection<PlaceCategory>): List<Place> {
-        val elements = JSONObject(json).optJSONArray("elements") ?: return emptyList()
+        val root = JSONObject(json)
+        // A busy server answers 200 with no elements and a "runtime error" remark
+        val remark = root.optString("remark")
+        if (remark.contains("error", ignoreCase = true)) throw IOException(remark)
+        val elements = root.optJSONArray("elements") ?: return emptyList()
         val places = ArrayList<Place>()
         for (i in 0 until elements.length()) {
             val element = elements.getJSONObject(i)
@@ -134,6 +140,11 @@ object Overpass {
             )
         }
 
+        return nearestUnique(places)
+    }
+
+    /** Sorts by distance, merges duplicates (same name very close) and keeps the nearest [MAX_PLACES]. */
+    fun nearestUnique(places: List<Place>): List<Place> {
         val unique = ArrayList<Place>()
         for (place in places.sortedBy { it.distanceM }) {
             val duplicate = unique.any {
@@ -153,5 +164,48 @@ object Overpass {
             street.isNotEmpty() -> street
             else -> tags["addr:full"].orEmpty()
         }
+    }
+}
+
+/**
+ * Backup source when every Overpass server is busy: Nominatim finds places of one
+ * OSM type ("[hospital]") inside a box, one request per tag value.
+ */
+object NominatimPlaces {
+    /** Box around the circle as Nominatim wants it: left,top,right,bottom. */
+    fun viewbox(center: GeoPos, radiusM: Int): String {
+        val dLat = radiusM / 111_320.0
+        val dLon = radiusM / (111_320.0 * cos(Math.toRadians(center.lat)))
+        return String.format(
+            Locale.US, "%.6f,%.6f,%.6f,%.6f",
+            center.lon - dLon, center.lat + dLat, center.lon + dLon, center.lat - dLat
+        )
+    }
+
+    /** Reads a Nominatim jsonv2 answer, keeping named places of [category] inside the circle. */
+    fun parse(json: String, center: GeoPos, radiusM: Int, category: PlaceCategory): List<Place> {
+        val results = JSONArray(json)
+        val places = ArrayList<Place>()
+        for (i in 0 until results.length()) {
+            val item = results.getJSONObject(i)
+            val name = item.optString("name").trim()
+            if (name.isEmpty()) continue
+            if (!category.matches(mapOf(item.optString("category") to item.optString("type")))) continue
+            val pos = GeoPos(item.optString("lat").toDoubleOrNull() ?: continue, item.optString("lon").toDoubleOrNull() ?: continue)
+            val distance = GeoMath.distance(center, pos)
+            if (distance > radiusM * 1.02) continue
+            val address = item.optJSONObject("address")
+            val road = address?.optString("road").orEmpty()
+            val number = address?.optString("house_number").orEmpty()
+            places += Place(
+                id = "${item.optString("osm_type")}/${item.optLong("osm_id")}",
+                name = name,
+                category = category,
+                pos = pos,
+                distanceM = distance,
+                address = if (road.isNotEmpty() && number.isNotEmpty()) "$road # $number" else road
+            )
+        }
+        return places
     }
 }
