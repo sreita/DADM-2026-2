@@ -12,6 +12,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GeminiClient.init(this)
 
         // osmdroid: identify the app to the OSM tile servers and keep the tile cache in app storage
         Configuration.getInstance().apply {

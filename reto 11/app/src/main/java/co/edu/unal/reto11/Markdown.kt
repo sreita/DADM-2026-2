@@ -52,7 +52,7 @@ object Markdown {
                 heading.matches(line) -> {
                     flush()
                     val m = heading.find(line)!!
-                    out += MdBlock.Heading(m.groupValues[1].length, m.groupValues[2].trim().trim('*'))
+                    out += MdBlock.Heading(m.groupValues[1].length, m.groupValues[2].replace("**", "").trim())
                 }
                 numbered.matches(line) -> {
                     flush()

@@ -32,7 +32,13 @@ class IaTest {
         assertEquals("OTHER", GeminiJson.blockReason("""{"promptFeedback":{"blockReason":"OTHER"}}"""))
         assertNull(GeminiJson.finishReason(chunk))
         assertEquals("MAX_TOKENS", GeminiJson.finishReason("""{"candidates":[{"finishReason":"MAX_TOKENS"}]}"""))
-        assertTrue(!JSONObject(GeminiJson.request("s", emptyList())).getJSONObject("generationConfig").has("maxOutputTokens"))
+        val plain = JSONObject(GeminiJson.request("s", emptyList())).getJSONObject("generationConfig")
+        assertTrue(!plain.has("maxOutputTokens") && !plain.has("thinkingConfig"))
+        assertEquals(
+            "low",
+            JSONObject(GeminiJson.request("s", emptyList(), thinkingLevel = "low"))
+                .getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
+        )
         assertEquals("API key not valid", GeminiJson.errorMessage("""{"error":{"code":400,"message":"API key not valid"}}"""))
     }
 
@@ -105,6 +111,11 @@ class IaTest {
                 MdBlock.Paragraph("Fin")
             ),
             blocks
+        )
+        // headings are bold already: "**" inside them must not show
+        assertEquals(
+            listOf(MdBlock.Heading(3, "2. Casa de la Moneda")),
+            Markdown.blocks("### 2. **Casa de la Moneda**")
         )
     }
 }

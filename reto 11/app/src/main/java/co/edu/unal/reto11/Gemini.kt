@@ -1,5 +1,7 @@
 package co.edu.unal.reto11
 
+import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -14,6 +16,8 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** One turn of the conversation, as Gemini expects it ("user" or "model"). */
 data class Turno(val role: String, val text: String) {
@@ -27,7 +31,8 @@ class GeminiException(message: String, val retryable: Boolean = true) : Exceptio
 
 /** Builds the JSON bodies and reads the JSON answers of the Gemini API (pure, unit tested). */
 object GeminiJson {
-    fun request(system: String, turnos: List<Turno>, temperature: Double = 0.8): String {
+    /** [thinkingLevel] ("low"...) makes thinking models start writing sooner; null = model default. */
+    fun request(system: String, turnos: List<Turno>, temperature: Double = 0.8, thinkingLevel: String? = null): String {
         val contents = JSONArray()
         turnos.forEach { t ->
             contents.put(
@@ -41,7 +46,9 @@ object GeminiJson {
             .put("contents", contents)
             .put(
                 "generationConfig",
-                JSONObject().put("temperature", temperature)
+                JSONObject().put("temperature", temperature).apply {
+                    if (thinkingLevel != null) put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+                }
             )
             .toString()
     }
@@ -96,10 +103,21 @@ object GeminiClient {
         "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"
     )
 
-    /** Models that do not exist (404) or used up today's free quota: skipped while the app runs. */
+    /** Models that do not exist (404) or used up today's free quota: skipped until the quota resets. */
     private val skipped: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
-    /** Model that answered last. */
+    /** Models that rejected the thinkingConfig field (they get the plain request). */
+    private val noThinking: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    private const val THINKING = "low"
+
+    /** Saves [skipped] for the day, so reopening the app does not try the used-up models again. */
+    private var prefs: SharedPreferences? = null
+
+    @Volatile
+    private var skippedDay = ""
+
+    /** Model that answered last (tried first next time). */
     @Volatile
     var model: String = MODELS[0]
         private set
@@ -107,24 +125,54 @@ object GeminiClient {
     val apiKey: String get() = BuildConfig.GEMINI_API_KEY
     val hasKey get() = apiKey.isNotBlank()
 
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("gemini_prefs", Context.MODE_PRIVATE)
+        prefs = p
+        skippedDay = p.getString("skipped_day", "").orEmpty()
+        if (skippedDay == today()) skipped += p.getStringSet("skipped", emptySet()).orEmpty()
+        noThinking += p.getStringSet("no_thinking", emptySet()).orEmpty()
+        p.getString("last_model", null)?.takeIf { it in MODELS }?.let { model = it }
+    }
+
+    /** The free quota resets at midnight Pacific time. */
+    private fun today(): String = LocalDate.now(ZoneId.of("America/Los_Angeles")).toString()
+
+    private fun skip(name: String) {
+        val day = today()
+        if (day != skippedDay) {
+            skipped.clear()
+            skippedDay = day
+        }
+        skipped += name
+        prefs?.edit()?.putString("skipped_day", day)?.putStringSet("skipped", HashSet(skipped))?.apply()
+    }
+
+    /** Last model that worked first, then the usual order; used-up models are left out. */
+    private fun candidates(): List<String> {
+        if (skippedDay != today()) skipped.clear()
+        return (listOf(model) + MODELS).distinct().filter { it !in skipped }
+    }
+
     fun stream(system: String, turnos: List<Turno>): Flow<String> = flow {
         if (!hasKey) throw GeminiException("Falta la API key de Gemini (GEMINI_API_KEY en local.properties)", false)
-        val body = GeminiJson.request(system, turnos)
         var round = 0
-        var candidates = MODELS.filter { it !in skipped }
+        var candidates = candidates()
         var index = 0
         while (true) {
             if (index > candidates.lastIndex) {
-                candidates = MODELS.filter { it !in skipped }
+                candidates = candidates()
                 if (candidates.isEmpty()) {
                     throw GeminiException("Se acabó la cuota gratis de Gemini por hoy, vuelve mañana 🙏", false)
                 }
                 if (round >= 2) throw GeminiException("Gemini está saturado en este momento, intenta en un rato")
                 round++ // every model is busy: wait a bit and go through the list again
-                delay(2500L * round)
+                delay(1500L * round)
                 index = 0
             }
             val name = candidates[index]
+            val thinking = if (name in noThinking) null else THINKING
+            val body = GeminiJson.request(system, turnos, thinkingLevel = thinking)
             val conn = (URL("$BASE$name:streamGenerateContent?alt=sse").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -139,14 +187,21 @@ object GeminiClient {
                 if (code == 404 || code == 429 || code in 500..599) {
                     val raw = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                     // gone, or today's free quota is used up: do not try it again today
-                    if (code == 404 || (code == 429 && raw.contains("PerDay"))) skipped += name
+                    if (code == 404 || (code == 429 && raw.contains("PerDay"))) skip(name)
                     index++ // busy or out of quota: try the next model
                     continue
                 }
                 if (code !in 200..299) {
                     val detail = conn.errorStream?.bufferedReader()?.use { it.readText() }?.let(GeminiJson::errorMessage)
+                    if (code == 400 && thinking != null && detail?.contains("API key", ignoreCase = true) != true) {
+                        // this model does not accept thinkingConfig: ask it again without it
+                        noThinking += name
+                        prefs?.edit()?.putStringSet("no_thinking", HashSet(noThinking))?.apply()
+                        continue
+                    }
                     throw httpError(code, detail)
                 }
+                if (model != name) prefs?.edit()?.putString("last_model", name)?.apply()
                 model = name
                 var any = false
                 var finish: String? = null
